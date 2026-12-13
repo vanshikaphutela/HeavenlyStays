@@ -41,8 +41,8 @@ const Navbar = () => {
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-white/60" size={18} />
                     </div>
 
-                    <Link to="/properties" className="text-white hover:text-green-200 font-medium transition-colors">
-                        Explore Stays
+                    <Link to={user?.role === 'host' ? '/host-dashboard' : '/properties'} className="text-white hover:text-green-200 font-medium transition-colors">
+                        {user?.role === 'host' ? 'My Listings' : 'Explore Stays'}
                     </Link>
 
                     {user ? (
@@ -74,12 +74,13 @@ const Navbar = () => {
                 <div className="md:hidden absolute top-full left-0 w-full bg-white shadow-lg py-6 px-6 flex flex-col space-y-4">
                     {user ? (
                         <>
+                            <Link to={user.role === 'host' ? '/host-dashboard' : '/properties'} onClick={() => setIsOpen(false)} className="text-green-800 font-medium p-2 hover:bg-green-50 rounded-lg">
+                                {user.role === 'host' ? 'My Listings' : 'Explore Stays'}
+                            </Link>
                             <Link to={user.role === 'host' ? '/host-dashboard' : '/guest-dashboard'} className="flex items-center gap-2 text-green-800 font-medium p-2 hover:bg-green-50 rounded-lg">
                                 <User size={20} /> {user.name} ({user.role})
                             </Link>
-                            <a href="#" className="flex items-center gap-2 text-green-800 font-medium p-2 hover:bg-green-50 rounded-lg">
-                                <Calendar size={20} /> My Bookings
-                            </a>
+                            {user.role === 'guest' && <Link to="/guest-dashboard" onClick={() => setIsOpen(false)} className="flex items-center gap-2 text-green-800 font-medium p-2 hover:bg-green-50 rounded-lg"><Calendar size={20} /> My Bookings</Link>}
                             <button onClick={logout} className="flex items-center gap-2 text-green-800 font-medium p-2 hover:bg-green-50 rounded-lg w-full text-left">
                                 <LogOut size={20} /> Sign Out
                             </button>

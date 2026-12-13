@@ -2,90 +2,31 @@ import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Search, MapPin, Filter, Star, Users, Home as HomeIcon, Wifi, Coffee, Wind } from 'lucide-react';
 import stay1 from '../assets/stay1.png';
-
-// Mock Data for Properties
-const MOCK_PROPERTIES = [
-    {
-        id: 1,
-        title: "Sunset Villa",
-        location: "Malibu, CA",
-        rating: 4.9,
-        reviews: 120,
-        price: 450,
-        capacity: 8,
-        amenities: ["Pool", "WiFi", "AC", "Kitchen"],
-        image: stay1,
-        type: "Villa"
-    },
-    {
-        id: 2,
-        title: "Cozy Mountain Cabin",
-        location: "Aspen, CO",
-        rating: 4.7,
-        reviews: 85,
-        price: 250,
-        capacity: 4,
-        amenities: ["WiFi", "Fireplace", "Kitchen"],
-        image: stay1,
-        type: "Cabin"
-    },
-    {
-        id: 3,
-        title: "Modern City Apartment",
-        location: "New York, NY",
-        rating: 4.5,
-        reviews: 200,
-        price: 300,
-        capacity: 2,
-        amenities: ["WiFi", "AC", "Gym"],
-        image: stay1,
-        type: "Apartment"
-    },
-    {
-        id: 4,
-        title: "Beachfront Bungalow",
-        location: "Maui, HI",
-        rating: 4.8,
-        reviews: 150,
-        price: 550,
-        capacity: 6,
-        amenities: ["Pool", "WiFi", "AC", "Beach Access"],
-        image: stay1,
-        type: "Bungalow"
-    },
-    {
-        id: 5,
-        title: "Lakeside Retreat",
-        location: "Lake Tahoe, NV",
-        rating: 4.6,
-        reviews: 95,
-        price: 320,
-        capacity: 5,
-        amenities: ["WiFi", "Kitchen", "Parking"],
-        image: stay1,
-        type: "Cabin"
-    },
-    {
-        id: 6,
-        title: "Downtown Loft",
-        location: "Chicago, IL",
-        rating: 4.4,
-        reviews: 110,
-        price: 200,
-        capacity: 2,
-        amenities: ["WiFi", "AC"],
-        image: stay1,
-        type: "Apartment"
-    }
-];
+import { apiRequest, useAuth } from '../context/AuthContext';
 
 const Properties = () => {
     const locationState = useLocation();
     const [searchTerm, setSearchTerm] = useState('');
-    const [filteredProperties, setFilteredProperties] = useState(MOCK_PROPERTIES);
+    const [filteredProperties, setFilteredProperties] = useState([]);
     const [sortBy, setSortBy] = useState('recommended');
     const [selectedAmenities, setSelectedAmenities] = useState([]);
     const [minRating, setMinRating] = useState(0);
+    const [properties, setProperties] = useState([]);
+    const [loadingProperties, setLoadingProperties] = useState(true);
+    const [bookingProperty, setBookingProperty] = useState(null);
+    const [dates, setDates] = useState({ checkIn: '', checkOut: '', guests: 1 });
+    const [message, setMessage] = useState('');
+    const [busy, setBusy] = useState(false);
+    const { user, token } = useAuth();
+
+    useEffect(() => {
+        setLoadingProperties(true);
+        const endpoint = user?.role === 'host' ? '/api/properties/mine' : '/api/properties';
+        apiRequest(endpoint, user?.role === 'host' ? { token } : {})
+            .then(({ properties: items }) => setProperties(items))
+            .catch((error) => setMessage(`Could not load properties: ${error.message}`))
+            .finally(() => setLoadingProperties(false));
+    }, [user?.role, token]);
 
     // Initial search from navigation state (navbar search)
     useEffect(() => {
@@ -96,7 +37,7 @@ const Properties = () => {
 
     // Filtering Logic
     useEffect(() => {
-        let result = MOCK_PROPERTIES;
+        let result = properties;
 
         // Filter by Location/Search Term
         if (searchTerm) {
@@ -128,7 +69,16 @@ const Properties = () => {
         }
 
         setFilteredProperties(result);
-    }, [searchTerm, sortBy, selectedAmenities, minRating]);
+    }, [properties, searchTerm, sortBy, selectedAmenities, minRating]);
+
+    const bookStay = async (event) => {
+        event.preventDefault(); setBusy(true); setMessage('');
+        try {
+            await apiRequest(`/api/properties/${bookingProperty._id}/bookings`, { token, method: 'POST', body: JSON.stringify(dates) });
+            setMessage('Your stay is booked. View it in your guest dashboard.'); setBookingProperty(null);
+        } catch (error) { setMessage(error.message); }
+        finally { setBusy(false); }
+    };
 
     const toggleAmenity = (amenity) => {
         setSelectedAmenities(prev =>
@@ -141,8 +91,8 @@ const Properties = () => {
             <div className="container mx-auto px-6">
                 <div className="flex flex-col md:flex-row justify-between items-end mb-8 gap-4">
                     <div>
-                        <h1 className="text-4xl font-serif font-bold text-green-950 mb-2">Explore Stays</h1>
-                        <p className="text-gray-600">Find the perfect place for your next getaway.</p>
+                        <h1 className="text-4xl font-serif font-bold text-green-950 mb-2">{user?.role === 'host' ? 'My Listings' : 'Explore Stays'}</h1>
+                        <p className="text-gray-600">{user?.role === 'host' ? 'Manage and review the properties you have listed.' : 'Find the perfect place for your next getaway.'}</p>
                     </div>
 
                     {/* Search Bar on Page */}
@@ -218,12 +168,14 @@ const Properties = () => {
                     {/* Property Grid */}
                     <div className="w-full lg:w-3/4">
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            {filteredProperties.length > 0 ? filteredProperties.map(property => (
-                                <div key={property.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 group hover:shadow-lg transition-all duration-300">
+                            {loadingProperties ? (
+                                <p className="col-span-full py-12 text-center text-gray-500">Loading stays…</p>
+                            ) : filteredProperties.length > 0 ? filteredProperties.map(property => (
+                                <div key={property._id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 group hover:shadow-lg transition-all duration-300">
                                     <div className="relative h-64 overflow-hidden">
-                                        <img src={property.image} alt={property.title} className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-500" />
+                                        <img src={property.images?.[0]?.url || stay1} alt={property.title} className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-500" />
                                         <div className="absolute top-4 right-4 bg-white/90 backdrop-blur-sm px-3 py-1 rounded-full text-xs font-bold text-green-900 flex items-center gap-1 shadow-sm">
-                                            <Star size={12} className="text-yellow-500 fill-yellow-500" /> {property.rating}
+                                            <Star size={12} className="text-yellow-500 fill-yellow-500" /> New
                                         </div>
                                     </div>
                                     <div className="p-6">
@@ -250,25 +202,25 @@ const Properties = () => {
 
                                         <div className="flex items-center justify-between mt-auto pt-4 border-t border-gray-50">
                                             <div>
-                                                <span className="text-2xl font-bold text-green-950">${property.price}</span>
+                                                <span className="text-2xl font-bold text-green-950">₹{property.price}</span>
                                                 <span className="text-sm text-gray-500"> / night</span>
                                             </div>
-                                            <button className="px-4 py-2 bg-green-800 text-white text-sm font-medium rounded-lg hover:bg-green-900 transition-colors">
-                                                View Details
-                                            </button>
+                                            {user?.role !== 'host' && <button onClick={() => { setBookingProperty(property); setMessage(''); }} className="px-4 py-2 bg-green-800 text-white text-sm font-medium rounded-lg hover:bg-green-900 transition-colors">Book stay</button>}
                                         </div>
                                     </div>
                                 </div>
                             )) : (
                                 <div className="col-span-full py-12 text-center text-gray-500">
-                                    <p className="text-lg">No properties found matching your criteria.</p>
-                                    <button onClick={() => { setSearchTerm(''); setSelectedAmenities([]); minRating(0); }} className="text-green-800 font-medium hover:underline mt-2">Clear all filters</button>
+                                    <p className="text-lg">{user?.role === 'host' ? 'You have no listings yet.' : 'No properties found matching your criteria.'}</p>
+                                    <button onClick={() => { setSearchTerm(''); setSelectedAmenities([]); setMinRating(0); }} className="text-green-800 font-medium hover:underline mt-2">Clear all filters</button>
                                 </div>
                             )}
                         </div>
                     </div>
                 </div>
+                {message && <p role="status" className="mt-4 text-sm text-green-900">{message}</p>}
             </div>
+            {bookingProperty && <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"><form onSubmit={bookStay} className="bg-white rounded-2xl p-6 w-full max-w-md space-y-4"><h2 className="text-xl font-bold">Book {bookingProperty.title}</h2>{!user && <p className="text-sm text-gray-600">Sign in as a guest to complete your booking.</p>}<label className="block text-sm">Check in<input required type="date" min={new Date().toISOString().slice(0, 10)} value={dates.checkIn} onChange={(e) => setDates({ ...dates, checkIn: e.target.value })} className="block w-full mt-1 p-2 border rounded-lg" /></label><label className="block text-sm">Check out<input required type="date" min={dates.checkIn || new Date().toISOString().slice(0, 10)} value={dates.checkOut} onChange={(e) => setDates({ ...dates, checkOut: e.target.value })} className="block w-full mt-1 p-2 border rounded-lg" /></label><label className="block text-sm">Guests<input required type="number" min="1" max={bookingProperty.capacity} value={dates.guests} onChange={(e) => setDates({ ...dates, guests: Number(e.target.value) })} className="block w-full mt-1 p-2 border rounded-lg" /></label>{message && <p className="text-sm text-red-700">{message}</p>}<div className="flex gap-3"><button type="button" onClick={() => setBookingProperty(null)} className="flex-1 p-3 border rounded-lg">Close</button><button disabled={busy || !user} className="flex-1 p-3 bg-green-800 text-white rounded-lg disabled:opacity-50">{busy ? 'Booking…' : 'Confirm booking'}</button></div></form></div>}
         </div>
     );
 };

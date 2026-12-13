@@ -1,11 +1,15 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Calendar, Award, Clock, User, MapPin, Phone, Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import stay1 from '../assets/stay1.png';
+import { apiRequest } from '../context/AuthContext';
 
 const GuestDashboard = () => {
-    const { user } = useAuth();
+    const { user, token } = useAuth();
+    const [bookings, setBookings] = useState([]);
+    const [bookingError, setBookingError] = useState('');
+    useEffect(() => { if (token) apiRequest('/api/bookings/mine', { token }).then(({ bookings: items }) => setBookings(items)).catch((error) => setBookingError(error.message)); }, [token]);
 
     if (!user) return <p>Loading...</p>;
 
@@ -75,25 +79,26 @@ const GuestDashboard = () => {
                 </h2>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
-                    {user.upcomingBookings && user.upcomingBookings.length > 0 ? user.upcomingBookings.map(booking => (
-                        <div key={booking.id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100">
-                            <img src={stay1} alt={booking.property} className="w-full h-48 object-cover" />
+                    {bookings.length > 0 ? bookings.map(booking => (
+                        <div key={booking._id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100">
+                            <img src={booking.property?.images?.[0]?.url || stay1} alt={booking.property?.title} className="w-full h-48 object-cover" />
                             <div className="p-6">
                                 <span className="inline-block px-3 py-1 bg-green-100 text-green-800 text-xs font-bold rounded-full mb-3">{booking.status}</span>
-                                <h3 className="text-xl font-bold text-gray-900 mb-2">{booking.property}</h3>
+                                <h3 className="text-xl font-bold text-gray-900 mb-2">{booking.property?.title || 'Property unavailable'}</h3>
                                 <p className="text-gray-500 text-sm flex items-center gap-1">
-                                    <Clock size={14} /> {booking.dates}
+                                    <Clock size={14} /> {new Date(booking.checkIn).toLocaleDateString()} – {new Date(booking.checkOut).toLocaleDateString()}
                                 </p>
+                                <p className="text-sm text-gray-600 mt-2">{booking.guests} guests · Total ₹{booking.totalPrice} · Host {booking.host?.name || booking.host?.email}</p>
                             </div>
                         </div>
                     )) : (
-                        <p className="text-gray-500">No upcoming trips booked.</p>
+                        <p className="text-gray-500">{bookingError || 'No stays booked yet. Explore properties to plan your next trip.'}</p>
                     )}
                 </div>
 
                 <h2 className="text-2xl font-serif font-bold text-green-900 mb-6">Past Adventures</h2>
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-                    {user.pastBookings && user.pastBookings.length > 0 ? (
+                    {bookings.filter((booking) => new Date(booking.checkOut) < new Date()).length > 0 ? (
                         <table className="w-full text-left">
                             <thead>
                                 <tr className="border-b border-gray-100 text-gray-500 text-sm">
@@ -103,11 +108,11 @@ const GuestDashboard = () => {
                                 </tr>
                             </thead>
                             <tbody>
-                                {user.pastBookings.map(booking => (
-                                    <tr key={booking.id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50 transition-colors">
-                                        <td className="py-4 font-medium text-gray-900">{booking.property}</td>
-                                        <td className="py-4 text-gray-500">{booking.dates}</td>
-                                        <td className="py-4 text-yellow-500">{'★'.repeat(booking.rating)}</td>
+                                {bookings.filter((booking) => new Date(booking.checkOut) < new Date()).map(booking => (
+                                    <tr key={booking._id} className="border-b border-gray-50 last:border-0 hover:bg-gray-50 transition-colors">
+                                        <td className="py-4 font-medium text-gray-900">{booking.property?.title || 'Property unavailable'}</td>
+                                        <td className="py-4 text-gray-500">{new Date(booking.checkIn).toLocaleDateString()} – {new Date(booking.checkOut).toLocaleDateString()}</td>
+                                        <td className="py-4 text-yellow-500">{booking.status}</td>
                                     </tr>
                                 ))}
                             </tbody>

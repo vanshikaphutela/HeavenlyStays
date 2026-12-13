@@ -3,9 +3,10 @@ import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { User, Phone, MapPin, Save, ArrowLeft } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { apiRequest } from '../context/AuthContext';
 
 const CompleteProfile = () => {
-    const { user, updateUser } = useAuth();
+    const { user, token, updateUser } = useAuth();
     const navigate = useNavigate();
 
     // If accessing directly without auth, redirect might be handled by ProtectedRoute, 
@@ -13,14 +14,26 @@ const CompleteProfile = () => {
     const [formData, setFormData] = useState({
         name: user?.name || '',
         phone: user?.phone || '',
-        address: user?.address || ''
+        address: user?.address || '',
+        role: user?.role || 'guest'
     });
+    const [photo, setPhoto] = useState(null);
+    const [error, setError] = useState('');
+    const [saving, setSaving] = useState(false);
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        updateUser(formData);
-        // Navigate back to the appropriate dashboard
-        navigate(user.role === 'host' ? '/host-dashboard' : '/guest-dashboard');
+        setSaving(true); setError('');
+        try {
+            const updated = await updateUser(formData);
+            if (photo) {
+                const body = new FormData(); body.append('photo', photo);
+                const result = await apiRequest('/api/profile/photo', { token, method: 'POST', body });
+                await updateUser({ avatar: result.user.avatar });
+            }
+            navigate(updated.role === 'host' ? '/host-dashboard' : '/guest-dashboard');
+        } catch (err) { setError(err.message); }
+        finally { setSaving(false); }
     };
 
     if (!user) return null;
@@ -41,6 +54,18 @@ const CompleteProfile = () => {
                 </div>
 
                 <form onSubmit={handleSubmit} className="bg-white p-8 rounded-3xl shadow-lg border border-gray-100 space-y-6">
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-green-900">Profile photo</label>
+                        {user.avatar && <img src={user.avatar} alt="Profile" className="w-20 h-20 rounded-full object-cover" />}
+                        <input type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] || null)} className="block w-full text-sm" />
+                        <p className="text-xs text-gray-500">Image files up to 5 MB.</p>
+                    </div>
+                    <div className="space-y-2">
+                        <label className="text-sm font-medium text-green-900">Profile type</label>
+                        <select value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className="w-full p-3 bg-gray-50 border rounded-xl">
+                            <option value="guest">Guest — book stays</option><option value="host">Host — list properties</option>
+                        </select>
+                    </div>
                     {/* Name Field */}
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-green-900 ml-1">Full Name</label>
@@ -89,8 +114,9 @@ const CompleteProfile = () => {
                         </div>
                     </div>
 
-                    <button type="submit" className="w-full bg-green-800 text-white py-4 rounded-xl font-bold hover:bg-green-900 transition-all flex items-center justify-center gap-2 text-lg shadow-lg hover:shadow-green-900/20">
-                        <Save size={20} /> Save Profile
+                    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+                    <button type="submit" disabled={saving} className="w-full bg-green-800 text-white py-4 rounded-xl font-bold hover:bg-green-900 disabled:opacity-60 transition-all flex items-center justify-center gap-2 text-lg shadow-lg hover:shadow-green-900/20">
+                        <Save size={20} /> {saving ? 'Saving…' : 'Save Profile'}
                     </button>
                 </form>
             </motion.div>

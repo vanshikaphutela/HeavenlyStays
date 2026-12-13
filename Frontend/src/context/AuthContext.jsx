@@ -1,106 +1,60 @@
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useContext, useEffect, useState } from 'react';
 
 const AuthContext = createContext();
+export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/$/, '');
+
+export async function apiRequest(path, { token, ...options } = {}) {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: { ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.message || 'Request failed');
+  return data;
+}
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('currentUser');
-    return saved ? JSON.parse(saved) : null;
+    try { return JSON.parse(localStorage.getItem('currentUser') || 'null'); } catch { return null; }
   });
+  const [token, setToken] = useState(() => localStorage.getItem('authToken'));
   const [loading, setLoading] = useState(false);
 
-  // Sync current user to localStorage whenever it changes
   useEffect(() => {
-    if (user) {
-      localStorage.setItem('currentUser', JSON.stringify(user));
-    } else {
-      localStorage.removeItem('currentUser');
+    if (token) {
+      apiRequest('/api/auth/me', { token }).then(({ user: current }) => setUser(current)).catch(() => {
+        setToken(null); setUser(null); localStorage.removeItem('authToken'); localStorage.removeItem('currentUser');
+      });
     }
+  }, []);
+  useEffect(() => {
+    if (user) localStorage.setItem('currentUser', JSON.stringify(user));
+    else localStorage.removeItem('currentUser');
   }, [user]);
 
-  // Login: Validates against 'users' in localStorage
-  const login = (email) => {
+  const saveSession = (data) => {
+    localStorage.setItem('authToken', data.token);
+    setToken(data.token); setUser(data.user);
+    return data.user;
+  };
+  const register = async (email, password, role, name) => {
     setLoading(true);
-    return new Promise((resolve, reject) => {
-        setTimeout(() => {
-            const users = JSON.parse(localStorage.getItem('heavenly_users') || '[]');
-            const foundUser = users.find(u => u.email === email);
-            
-            if (foundUser) {
-                setUser(foundUser);
-                resolve(foundUser);
-            } else {
-                reject("User not found. Please sign up.");
-            }
-            setLoading(false);
-        }, 1000);
-    });
+    try { return await apiRequest('/api/auth/signup', { method: 'POST', body: JSON.stringify({ email, password, role, name }) }); }
+    finally { setLoading(false); }
+  };
+  const verifyOtp = async (email, otp) => saveSession(await apiRequest('/api/auth/verify-otp', { method: 'POST', body: JSON.stringify({ email, otp }) }));
+  const login = async (email, password) => {
+    setLoading(true);
+    try { return saveSession(await apiRequest('/api/auth/signin', { method: 'POST', body: JSON.stringify({ email, password }) })); }
+    finally { setLoading(false); }
+  };
+  const logout = () => { setUser(null); setToken(null); localStorage.removeItem('authToken'); };
+  const updateUser = async (data) => {
+    const { user: updated } = await apiRequest('/api/profile', { token, method: 'PATCH', body: JSON.stringify(data) });
+    const merged = { ...updated, ...data };
+    setUser(merged); return merged;
   };
 
-  // Register: Creates new user with minimal data (NO dummy profile info)
-  const register = (email, role) => {
-      setLoading(true);
-      return new Promise((resolve, reject) => {
-          setTimeout(() => {
-              const users = JSON.parse(localStorage.getItem('heavenly_users') || '[]');
-              if (users.find(u => u.email === email)) {
-                  setLoading(false);
-                  reject("User already exists. Please log in.");
-                  return;
-              }
-
-              // Initialize NEW user with empty profile details
-              const newUser = {
-                  email,
-                  name: email.split('@')[0], // Default name from email, can be updated
-                  role,
-                  phone: "",
-                  address: "",
-                  memberSince: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
-                  listings: [],
-                  reviews: [],
-                  upcomingBookings: [],
-                  pastBookings: [],
-                  rewards: 0
-              };
-
-              // Save to "DB"
-              users.push(newUser);
-              localStorage.setItem('heavenly_users', JSON.stringify(users));
-              
-              setUser(newUser);
-              resolve(newUser);
-              setLoading(false);
-          }, 1000);
-      });
-  };
-
-  const logout = () => {
-    setUser(null);
-  };
-
-  const updateUser = (data) => {
-      setUser(prev => {
-          if (!prev) return null;
-          const updated = { ...prev, ...data };
-          
-          // Update in "DB" as well
-          const users = JSON.parse(localStorage.getItem('heavenly_users') || '[]');
-          const index = users.findIndex(u => u.email === prev.email);
-          if (index !== -1) {
-              users[index] = updated;
-              localStorage.setItem('heavenly_users', JSON.stringify(users));
-          }
-          
-          return updated;
-      });
-  };
-
-  return (
-    <AuthContext.Provider value={{ user, login, register, logout, updateUser, loading }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={{ user, token, login, register, verifyOtp, logout, updateUser, loading }}>{children}</AuthContext.Provider>;
 };
-
 export const useAuth = () => useContext(AuthContext);
