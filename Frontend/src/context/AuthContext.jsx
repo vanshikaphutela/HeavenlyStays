@@ -1,13 +1,30 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
 const AuthContext = createContext();
-export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/$/, '');
+const defaultApiUrl = import.meta.env.PROD
+  ? ''
+  : 'http://localhost:5001';
+const configuredApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
+const pointsToLocalApi = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(configuredApiUrl);
+// Production requests use Vercel's same-origin /api rewrite. This also prevents
+// a local .env value accidentally baked into the Vercel build from breaking login.
+export const API_URL = (import.meta.env.PROD
+  ? (configuredApiUrl && !pointsToLocalApi ? configuredApiUrl : '')
+  : configuredApiUrl || defaultApiUrl).replace(/\/$/, '');
 
 export async function apiRequest(path, { token, ...options } = {}) {
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers: { ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers },
-  });
+  let response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers: { ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers },
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error(`Cannot connect to the Heavenly Stays API (${API_URL || `${window.location.origin}/api`}). The backend may be waking up or its CORS settings may not allow this website yet. Please retry shortly.`);
+    }
+    throw error;
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.message || 'Request failed');
   return data;

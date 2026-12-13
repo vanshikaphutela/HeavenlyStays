@@ -10,6 +10,7 @@ import { Login, Signup } from './pages/Auth';
 import GuestDashboard from './pages/GuestDashboard';
 import HostDashboard from './pages/HostDashboard';
 import Properties from './pages/Properties';
+import PropertyDetails from './pages/PropertyDetails';
 
 import CompleteProfile from './pages/CompleteProfile';
 
@@ -78,6 +79,7 @@ function App() {
                     }
                   />
                   <Route path="/properties" element={<Properties />} />
+                  <Route path="/properties/:id" element={<PropertyDetails />} />
                 </Routes>
               </main>
               <Footer />

@@ -9,6 +9,7 @@ const userSchema = new mongoose.Schema({
     address: { type: String, trim: true, default: "" },
     avatar: { url: String, publicId: String },
     emailVerified: { type: Boolean, default: false },
+    rewardPoints: { type: Number, default: 0, min: 0 },
     otpHash: { type: String, select: false },
     otpExpiresAt: { type: Date, select: false },
     lastLoginAt: Date

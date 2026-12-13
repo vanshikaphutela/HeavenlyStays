@@ -1,15 +1,38 @@
 import React, { useEffect, useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import { useAuth, apiRequest } from '../context/AuthContext';
 import { Calendar, Award, Clock, User, MapPin, Phone, Mail } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import stay1 from '../assets/stay1.png';
-import { apiRequest } from '../context/AuthContext';
 
 const GuestDashboard = () => {
     const { user, token } = useAuth();
     const [bookings, setBookings] = useState([]);
     const [bookingError, setBookingError] = useState('');
-    useEffect(() => { if (token) apiRequest('/api/bookings/mine', { token }).then(({ bookings: items }) => setBookings(items)).catch((error) => setBookingError(error.message)); }, [token]);
+    const [coupons, setCoupons] = useState([]);
+    const [rewardPoints, setRewardPoints] = useState(0);
+    const [reviewDrafts, setReviewDrafts] = useState({});
+    useEffect(() => {
+        if (!token) return;
+        Promise.all([
+            apiRequest('/api/bookings/mine', { token }).then(({ bookings: items }) => setBookings(items)),
+            apiRequest('/api/coupons/mine', { token }).then(({ coupons: items, rewardPoints: points }) => { setCoupons(items); setRewardPoints(points); })
+        ]).catch((error) => setBookingError(error.message));
+    }, [token]);
+    const cancelBooking = async (bookingId) => {
+        setBookingError('');
+        try {
+            const { booking } = await apiRequest(`/api/bookings/${bookingId}/cancel`, { token, method: 'PATCH' });
+            setBookings((current) => current.map((item) => item._id === booking._id ? { ...item, status: booking.status } : item));
+        } catch (error) { setBookingError(error.message); }
+    };
+    const submitReview = async (bookingId) => {
+        const draft = reviewDrafts[bookingId] || { rating: 5, comment: '' };
+        setBookingError('');
+        try {
+            await apiRequest(`/api/bookings/${bookingId}/review`, { token, method: 'POST', body: JSON.stringify(draft) });
+            setBookings((current) => current.map((item) => item._id === bookingId ? { ...item, canReview: false, status: 'completed' } : item));
+        } catch (error) { setBookingError(error.message); }
+    };
 
     if (!user) return <p>Loading...</p>;
 
@@ -68,11 +91,14 @@ const GuestDashboard = () => {
                         </div>
                         <div className="flex items-center gap-3">
                             <Award size={40} className="text-yellow-400" />
-                            <span className="text-4xl font-bold">{user.rewards || 0}</span>
+                            <span className="text-4xl font-bold">{rewardPoints || user.rewardPoints || 0}</span>
                             <span className="text-sm opacity-80">pts</span>
                         </div>
+                        <p className="text-xs text-green-100/80 mt-3">Earn 10 points per ₹100 paid. 1 point = ₹1 off through coupons.</p>
                     </div>
                 </div>
+
+                <section className="bg-white rounded-2xl p-6 border border-gray-100 shadow-sm mb-10"><div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5"><div><h2 className="text-2xl font-serif font-bold text-green-950">Your coupons</h2><p className="text-sm text-gray-500 mt-1">Use a coupon when requesting a stay. Each code can be used once.</p></div><span className="text-sm font-semibold text-green-800">{coupons.filter((coupon) => !coupon.usedAt && !coupon.reservedBooking && new Date(coupon.expiresAt) > new Date()).length} available</span></div>{coupons.length ? <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{coupons.map((coupon) => { const expired = new Date(coupon.expiresAt) <= new Date(); const state = coupon.usedAt ? 'Used' : coupon.reservedBooking ? 'In use' : expired ? 'Expired' : 'Available'; return <article key={coupon._id} className="border border-dashed border-green-300 bg-green-50/50 rounded-xl p-4"><div className="flex justify-between gap-3"><strong className="tracking-wider text-green-950">{coupon.code}</strong><span className="text-xs text-gray-500">{state}</span></div><p className="mt-2 font-semibold">{coupon.discountType === 'percent' ? `${coupon.discountValue}% off` : `₹${coupon.discountValue} off`}</p><p className="text-xs text-gray-600 mt-1">Minimum spend ₹{coupon.minimumSpend} · Expires {new Date(coupon.expiresAt).toLocaleDateString()}</p>{state === 'Available' && <button onClick={() => navigator.clipboard?.writeText(coupon.code)} className="text-xs text-green-800 font-bold mt-3 underline">Copy code</button>}</article>; })}</div> : <p className="text-gray-500">Your 10% welcome coupon appears here.</p>}</section>
 
                 <h2 className="text-2xl font-serif font-bold text-green-900 mb-6 flex items-center gap-2">
                     <Calendar size={24} /> Upcoming Bookings
@@ -83,18 +109,23 @@ const GuestDashboard = () => {
                         <div key={booking._id} className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100">
                             <img src={booking.property?.images?.[0]?.url || stay1} alt={booking.property?.title} className="w-full h-48 object-cover" />
                             <div className="p-6">
-                                <span className="inline-block px-3 py-1 bg-green-100 text-green-800 text-xs font-bold rounded-full mb-3">{booking.status}</span>
+                                <span className={`inline-block px-3 py-1 text-xs font-bold rounded-full mb-3 ${booking.status === 'confirmed' ? 'bg-green-100 text-green-800' : booking.status === 'requested' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600'}`}>{booking.status}</span>
                                 <h3 className="text-xl font-bold text-gray-900 mb-2">{booking.property?.title || 'Property unavailable'}</h3>
                                 <p className="text-gray-500 text-sm flex items-center gap-1">
                                     <Clock size={14} /> {new Date(booking.checkIn).toLocaleDateString()} – {new Date(booking.checkOut).toLocaleDateString()}
                                 </p>
-                                <p className="text-sm text-gray-600 mt-2">{booking.guests} guests · Total ₹{booking.totalPrice} · Host {booking.host?.name || booking.host?.email}</p>
+                                <p className="text-sm text-gray-600 mt-2">{booking.adults || booking.guests} adults{booking.children ? `, ${booking.children} children` : ''}{booking.infants ? `, ${booking.infants} infants` : ''} · Host {booking.host?.name || booking.host?.email} · Payment {booking.paymentStatus || 'unpaid'}</p>
+                                <div className="mt-4 border-t pt-3 text-sm text-gray-600 space-y-1"><p className="flex justify-between"><span>₹{booking.pricing?.nightlyRate ?? booking.property?.price} × {booking.pricing?.nights ?? Math.round((new Date(booking.checkOut) - new Date(booking.checkIn)) / 86400000)} nights</span><span>₹{booking.pricing?.subtotal ?? booking.totalPrice}</span></p>{booking.pricing?.cleaningFee > 0 && <p className="flex justify-between"><span>Cleaning fee</span><span>₹{booking.pricing.cleaningFee}</span></p>}{booking.selectedAddOns?.map((item) => <p key={`${item.name}-${item.billingUnit}`} className="flex justify-between gap-2"><span>{item.name} × {item.quantity}</span><span>₹{item.total}</span></p>)}{booking.pricing?.discount > 0 && <p className="flex justify-between text-green-800"><span>Coupon discount{booking.coupon?.code ? ` (${booking.coupon.code})` : ''}</span><span>−₹{booking.pricing.discount}</span></p>}<p className="flex justify-between font-bold text-gray-900"><span>Total</span><span>₹{booking.pricing?.total ?? booking.totalPrice}</span></p>{booking.paymentStatus === 'paid' && booking.rewardPointsAwarded > 0 && <p className="text-green-800">+{booking.rewardPointsAwarded} reward points earned</p>}</div>
+                                {booking.status === 'requested' && booking.requestExpiresAt && <p className="text-xs text-amber-800 mt-2">Host response due {new Date(booking.requestExpiresAt).toLocaleString()}</p>}
+                                {['requested', 'confirmed'].includes(booking.status) && booking.paymentStatus !== 'paid' && new Date(booking.checkIn) >= new Date(new Date().toDateString()) && <button onClick={() => cancelBooking(booking._id)} className="mt-4 text-sm font-semibold text-red-700 hover:underline">Cancel booking</button>}
+                                {booking.canReview && <div className="mt-4 border-t pt-4"><h4 className="font-semibold">Review your stay</h4><select value={reviewDrafts[booking._id]?.rating || 5} onChange={(e) => setReviewDrafts((current) => ({ ...current, [booking._id]: { ...current[booking._id], rating: Number(e.target.value) } }))} className="mt-2 p-2 border rounded-lg"><option value={5}>5 stars</option><option value={4}>4 stars</option><option value={3}>3 stars</option><option value={2}>2 stars</option><option value={1}>1 star</option></select><textarea value={reviewDrafts[booking._id]?.comment || ''} onChange={(e) => setReviewDrafts((current) => ({ ...current, [booking._id]: { ...current[booking._id], comment: e.target.value } }))} placeholder="How was your stay?" rows="3" className="block w-full mt-2 p-2 border rounded-lg" /><button onClick={() => submitReview(booking._id)} disabled={!reviewDrafts[booking._id]?.comment?.trim()} className="mt-2 px-4 py-2 bg-green-800 text-white text-sm rounded-lg disabled:opacity-50">Submit review</button></div>}
                             </div>
                         </div>
                     )) : (
                         <p className="text-gray-500">{bookingError || 'No stays booked yet. Explore properties to plan your next trip.'}</p>
                     )}
                 </div>
+                {bookingError && <p role="alert" className="mb-5 text-sm text-red-700">{bookingError}</p>}
 
                 <h2 className="text-2xl font-serif font-bold text-green-900 mb-6">Past Adventures</h2>
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">

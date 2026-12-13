@@ -9,8 +9,22 @@ dotenv.config({ path: path.join(__dirname, ".env") });
 
 const app = express();
 
-const allowedOrigins = (process.env.CLIENT_URL || "http://localhost:5173").split(",").map((origin) => origin.trim());
-app.use(cors({ origin: allowedOrigins, credentials: true }));
+const normalizeOrigin = (origin) => {
+    try { return new URL(origin).origin; } catch (_error) { return ""; }
+};
+const allowedOrigins = new Set([
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://heavenly-stays.vercel.app",
+    ...(process.env.CLIENT_URL || "").split(",").map((origin) => origin.trim()).filter(Boolean)
+].map(normalizeOrigin).filter(Boolean));
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        callback(null, allowedOrigins.has(normalizeOrigin(origin)));
+    },
+    credentials: true
+}));
 app.use(express.json({ limit: "1mb" }));
 
 app.use("/", routes);

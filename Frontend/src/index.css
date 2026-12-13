@@ -25,6 +25,13 @@ html {
   scroll-behavior: smooth;
 }
 
+.property-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 1.5rem;
+  align-items: stretch;
+}
+
 /* Custom Animations */
 @keyframes slow-zoom {
   0% {

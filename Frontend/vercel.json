@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://heavenlystays.onrender.com/api/:path*"
+    }
+  ]
+}
